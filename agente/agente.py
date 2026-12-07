@@ -63,11 +63,11 @@ def verificar_citacoes(texto, ids_validos):
     return sorted({c for c in re.findall(r"\[([\w\-]+#\w+)\]", texto)} - set(ids_validos))
 
 
-def sintetizar(contexto, pergunta, achados):
+def sintetizar(contexto, pergunta, achados, api_key=None):
     import anthropic
     passagens = "\n\n".join(f"[{t['id']}] ({t['doc']} > {t['secao']})\n{t['texto']}" for _, t in achados)
     usuario = (f"DADOS DO ALERTA:\n{contexto}\n\n" if contexto else "") + f"PASSAGENS DOS MANUAIS:\n{passagens}\n\nPEDIDO: {pergunta}"
-    r = anthropic.Anthropic().messages.create(model=MODELO, max_tokens=1500, system=SISTEMA,
+    r = anthropic.Anthropic(api_key=api_key).messages.create(model=MODELO, max_tokens=1500, system=SISTEMA,
                                               messages=[{"role": "user", "content": usuario}])
     return r.content[0].text
 

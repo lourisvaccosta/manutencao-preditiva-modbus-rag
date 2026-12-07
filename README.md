@@ -18,6 +18,7 @@ Sensores industriais ─► CLP / gateway ─► Modbus TCP ─► coletor ─�
 | Módulo | Pasta | O que faz |
 |---|---|---|
 | Telemetria | `telemetria/` | Cliente Modbus TCP, CLP simulado, detecção de anomalias (z-score robusto + Isolation Forest), zonas de vibração, tendência térmica |
+| App | `app.py` | Interface Streamlit sobre os dois módulos |
 | Agente | `agente/` | Indexa manuais, busca trechos relevantes, gera diagnóstico com citações verificáveis |
 
 ## Demo em um comando (sem hardware)
@@ -42,6 +43,21 @@ Sem chave, o agente mostra apenas os trechos recuperados dos manuais.
 - A busca nos manuais acertou o documento certo em 13 de 13 perguntas de teste. Esse número é otimista: a base tem 6 documentos e as perguntas foram escritas conhecendo-os.
 
 Os números vêm de simulação calibrada para este detector. Com uma máquina real, ajuste `Z_ALERTA`, `SUSTENTADO` e `LIMITE_TEMP` em `telemetria/analise.py`.
+
+## App Streamlit
+
+```bash
+streamlit run app.py
+```
+O arquivo principal do app é **`app.py`**, na raiz. Ele permite usar a simulação ou enviar um CSV de telemetria (`t_s, temp_c, vib_mm_s, corrente_a`, `rpm` opcional), ajustar o detector, ver o diagnóstico do agente e fazer perguntas aos manuais. A síntese por IA é opcional: informe sua chave na barra lateral, ou configure `ANTHROPIC_API_KEY`.
+
+### Publicar no Streamlit Community Cloud
+
+1. Em share.streamlit.io, escolha **Create app** a partir do repositório.
+2. **Repository:** `lourisvaccosta/manutencao-preditiva-modbus-rag` | **Branch:** `main` | **Main file path:** `app.py`.
+3. Em **Advanced settings**, escolha Python 3.11 ou 3.12. Em **Secrets**, cole `ANTHROPIC_API_KEY = "..."` se quiser a IA ativa na demo; o app limita a 3 diagnósticos por sessão com essa chave, e quem preferir usa a própria. Defina também um limite de gasto na conta da Anthropic.
+
+Na nuvem não há CLP: o app usa a simulação (com a mesma resolução do Modbus) ou o CSV enviado. O servidor Modbus roda localmente pelo `demo.sh`.
 
 ## Usar com um CLP real
 

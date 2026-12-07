@@ -1,0 +1,56 @@
+"""Detecção de anomalias reutilizável (mesma lógica do analise.py), usada pelo app Streamlit."""
+import numpy as np
+import pandas as pd
+from sklearn.ensemble import IsolationForest
+
+CANAIS = {"temp_c": "Temperatura do enrolamento (°C)", "vib_mm_s": "Vibração (mm/s RMS)", "corrente_a": "Corrente (A)"}
+ZONAS_VIB = [("A", 1.12), ("B", 2.8), ("C", 7.1)]   # estilo ISO 10816/20816; confirme a classe da sua máquina
+
+
+def zona(v):
+    for nome, lim in ZONAS_VIB:
+        if v < lim:
+            return nome
+    return "D"
+
+
+def analisar(df, z_alerta=4.0, sustentado=20, baseline=0.20, janela=30, limite_temp=85.0):
+    df = df.reset_index(drop=True).copy()
+    n = len(df); nb = max(int(n * baseline), 30)
+    perdidos = int(df[list(CANAIS)].isna().any(axis=1).sum())
+    df[list(CANAIS)] = df[list(CANAIS)].interpolate(limit_direction="both")
+    suave = df[list(CANAIS)].rolling(janela, min_periods=1).mean()
+    z = pd.DataFrame(index=df.index)
+    for c in CANAIS:
+        med = suave[c].iloc[:nb].median()
+        mad = (suave[c].iloc[:nb] - med).abs().median() * 1.4826 or 1e-6
+        z[c] = (suave[c] - med) / mad
+    iso = IsolationForest(n_estimators=200, contamination=0.01, random_state=0).fit(suave.iloc[:nb])
+    score = -iso.score_samples(suave)
+    cond = (z.abs().max(axis=1) > z_alerta) | (score > np.quantile(score[:nb], 0.995))
+    alerta = cond.rolling(sustentado).min().fillna(0).astype(bool)
+    primeiro = int(alerta.idxmax()) if alerta.any() else None
+    saude = (100 * (1 - (z.abs().clip(upper=12) / 12).max(axis=1))).rolling(janela, min_periods=1).mean()
+    zv = suave["vib_mm_s"].map(zona)
+
+    ix = primeiro if primeiro is not None else n - 1
+    jan = slice(max(0, ix - 300), ix + 1)
+    def incl(c):
+        y = suave[c].iloc[jan].values
+        return float(np.polyfit(np.arange(len(y)), y, 1)[0] * 60) if len(y) > 5 else 0.0
+    tend = {c: round(incl(c), 2) for c in CANAIS}
+    min_ix = (limite_temp - float(suave["temp_c"].iloc[ix])) / tend["temp_c"] if tend["temp_c"] > 0.05 else None
+    colunas = list(CANAIS) + (["rpm"] if "rpm" in df else [])
+    laudo = dict(
+        ha_alerta=primeiro is not None, t_alerta_s=float(df.t_s[ix]),
+        gatilho="desvio de z-score acima do limite" if z.abs().iloc[ix].max() > z_alerta
+                else "combinação incomum de sinais (Isolation Forest), desvios individuais ainda pequenos",
+        canal_principal=z.abs().iloc[ix].idxmax(),
+        valores={c: round(float(df[c].rolling(janela, min_periods=1).mean().iloc[ix]), 2) for c in colunas},
+        baseline={c: round(float(suave[c].iloc[:nb].median()), 2) for c in CANAIS},
+        z={c: round(float(z[c].iloc[ix]), 1) for c in CANAIS},
+        zona_vibracao=zv.iloc[ix], saude=round(float(saude.iloc[ix]), 0), tendencia_por_min=tend,
+        minutos_ate_limite_temp=None if min_ix is None or min_ix < 0 else round(float(min_ix), 1),
+        limite_temp_c=limite_temp)
+    return dict(df=df, suave=suave, z=z, alerta=alerta, primeiro=primeiro, saude=saude, zv=zv,
+                laudo=laudo, perdidos=perdidos, nb=nb)
